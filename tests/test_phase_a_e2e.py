@@ -29,6 +29,10 @@ def test_phase_a_e2e_smoke_and_simulate_cimt(tmp_path: Path):
     assert rel_csv.is_file() and rel_csv.stat().st_size > 0
     assert cal_path.is_file() and cal_path.stat().st_size > 0
     assert report_path.is_file() and report_path.stat().st_size > 0
+    assert (out_dir / "figures" / "phase_a_reliability_scatter.png").is_file()
+    assert "figures/phase_a_reliability_scatter.png" in report_path.read_text(encoding="utf-8")
+    assert (out_dir / "figures" / "phase_a_rj_vs_global_qc.png").is_file()
+    assert "figures/phase_a_rj_vs_global_qc.png" in report_path.read_text(encoding="utf-8")
 
     df_rel = pd.read_csv(rel_csv)
     assert not df_rel["qc_od_blur"].isna().any()

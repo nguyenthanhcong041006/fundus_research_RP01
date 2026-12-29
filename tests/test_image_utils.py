@@ -16,8 +16,32 @@ def test_config_loads_defaults():
     cfg = PhaseAConfig.from_yaml("configs/phase_a.yaml")
     assert cfg.expert_image_size == 512
     assert cfg.lesion_base_size == 2048
+    assert cfg.lesion_batch_size == 4
     assert cfg.lesion_thresholds == (0.60, 0.65, 0.55, 0.55)
     assert cfg.qc_size == 512
+    assert cfg.device == "auto"
+    assert cfg.amp == "bf16"
+    assert cfg.branches == ("vessel", "av", "od_oc", "lesion")
+    assert cfg.simulate_cimt_res is None
+    assert cfg.reliability_cv_splits == 5
+    assert cfg.reliability_min_samples_gbr == 40
+    assert cfg.reliability_ridge_alpha == 1.0
+    assert cfg.reliability_gbr_n_estimators == 50
+    assert cfg.reliability_gbr_max_depth == 2
+    assert cfg.reliability_gbr_learning_rate == 0.1
+
+
+def test_phase_b_config_schema():
+    from pathlib import Path
+    import yaml
+
+    raw = yaml.safe_load(Path("configs/phase_b.yaml").read_text(encoding="utf-8"))
+    for key in ("data", "splits", "experiment", "hardware", "training", "fusion", "baselines", "calibration", "evaluation"):
+        assert key in raw, f"Missing top-level section {key!r}"
+    assert raw["experiment"]["seeds"] == [42, 123, 2025]
+    assert raw["evaluation"]["bootstrap_n"] == 2000
+    assert raw["training"]["backbone_finetune"]["enabled"] is False
+    assert raw["splits"]["official_group_split"] == {"train": 1, "val": 2, "test": 3}
 
 
 @pytest.mark.parametrize("shape", [(100, 200), (101, 199), (1444, 1620)])

@@ -47,10 +47,27 @@ def _spearman_safe(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 
 
 class ReliabilityEstimator:
-    def __init__(self, qc_blur_reject: float = 20.0, qc_fov_min: float = 0.20, r_min: float = 0.10):
+    def __init__(
+        self,
+        qc_blur_reject: float = 20.0,
+        qc_fov_min: float = 0.20,
+        r_min: float = 0.10,
+        min_samples_gbr: int = 40,
+        ridge_alpha: float = 1.0,
+        gbr_n_estimators: int = 50,
+        gbr_max_depth: int = 2,
+        gbr_learning_rate: float = 0.1,
+        random_state: int = 42,
+    ):
         self.qc_blur_reject = qc_blur_reject
         self.qc_fov_min = qc_fov_min
         self.r_min = r_min
+        self.min_samples_gbr = min_samples_gbr
+        self.ridge_alpha = ridge_alpha
+        self.gbr_n_estimators = gbr_n_estimators
+        self.gbr_max_depth = gbr_max_depth
+        self.gbr_learning_rate = gbr_learning_rate
+        self.random_state = random_state
         self.models: dict[str, Any] = {}
         self.feature_cols: dict[str, list[str]] = {}
         self.summaries: dict[str, dict[str, Any]] = {}
@@ -98,7 +115,7 @@ class ReliabilityEstimator:
             X = train_df[feature_cols].fillna(0.0).to_numpy(dtype=np.float64)
             y = train_df[target_col].to_numpy(dtype=np.float64)
             k = max(2, min(cv_splits, n_fit))
-            kf = KFold(n_splits=k, shuffle=True, random_state=42)
+            kf = KFold(n_splits=k, shuffle=True, random_state=self.random_state)
 
             def _oof(builder):
                 preds = np.zeros(n_fit, dtype=np.float64)
@@ -110,7 +127,7 @@ class ReliabilityEstimator:
                 rho = _spearman_safe(y, preds)
                 return preds, rho, mae
 
-            ridge_builder = lambda: make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+            ridge_builder = lambda: make_pipeline(StandardScaler(), Ridge(alpha=self.ridge_alpha))
             _, ridge_rho, ridge_mae = _oof(ridge_builder)
 
             # Global-QC baseline ablation
@@ -127,13 +144,18 @@ class ReliabilityEstimator:
             else:
                 g_mae, g_rho = np.nan, 0.0
 
-            # Constraint 3: force Ridge-only when n_fit < 40 (e.g., LES-AV n=22)
-            if n_fit < 40:
+            # Constraint 3: force Ridge-only when n_fit < min_samples_gbr (e.g., LES-AV n=22)
+            if n_fit < self.min_samples_gbr:
                 selected_name = "ridge"
                 selected_rho, selected_mae = ridge_rho, ridge_mae
                 final_model = ridge_builder().fit(X, y)
             else:
-                gbr_builder = lambda: GradientBoostingRegressor(n_estimators=50, max_depth=2, random_state=42)
+                gbr_builder = lambda: GradientBoostingRegressor(
+                    n_estimators=self.gbr_n_estimators,
+                    max_depth=self.gbr_max_depth,
+                    learning_rate=self.gbr_learning_rate,
+                    random_state=self.random_state,
+                )
                 _, gbr_rho, gbr_mae = _oof(gbr_builder)
                 if (gbr_rho > ridge_rho) or (np.isclose(gbr_rho, ridge_rho) and gbr_mae < ridge_mae):
                     selected_name = "gbr"

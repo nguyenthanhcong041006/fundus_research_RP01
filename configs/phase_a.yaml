@@ -1,20 +1,38 @@
+# RP01 Phase A — Offline Expert Validation & Reliability Calibration Config
+# All paths are relative to repository root (Colab & local portable).
+
+# Paths & runtime
 data_root: "dataset"
 checkpoints_dir: "checkpoints"
 output_dir: "outputs/phase_a"
 seed: 42
+device: "auto"                                # "auto" | "cpu" | "cuda"
+amp: "bf16"                                   # "bf16" (L4/A100) | "none"
+branches: ["vessel", "av", "od_oc", "lesion"]
+simulate_cimt_res: null                       # null = native res | 512 = simulate CIMT 512px
 
+# Expert inference parameters (matched to checkpoint train-time preprocessing)
 expert_image_size: 512
 vessel_threshold: 0.5
 od_oc_threshold: 0.5
 
 lesion_base_size: 2048
 lesion_patch_size: 512
-lesion_stride: 512
-lesion_thresholds: [0.60, 0.65, 0.55, 0.55]
+lesion_stride: 512                            # Use 256 for denser 50% overlap on Colab A100/L4
+lesion_batch_size: 4
+lesion_thresholds: [0.60, 0.65, 0.55, 0.55]   # (MA, HE, EX, SE)
 
+# Region QC (always letterboxed to 512x512; uses predicted OD mask only) & stability
 qc_size: 512
 qc_blur_reject: 20.0
 qc_fov_min: 0.20
 r_min: 0.10
-
 perturbations: ["hflip", "gamma_up", "gamma_down"]
+
+# Reliability calibrator (r_j) training / cross-validation parameters
+reliability_cv_splits: 5
+reliability_min_samples_gbr: 40               # Anti-overfit lock: Ridge-only when n_fit < 40 (e.g. av n=22)
+reliability_ridge_alpha: 1.0
+reliability_gbr_n_estimators: 50
+reliability_gbr_max_depth: 2
+reliability_gbr_learning_rate: 0.1

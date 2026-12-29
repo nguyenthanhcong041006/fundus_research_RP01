@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import torch
+from tqdm.auto import tqdm
 
 from rp01.config import PhaseAConfig
 from rp01.data.phase_a_datasets import (
@@ -25,6 +26,7 @@ from rp01.data.phase_a_datasets import (
     load_reta_samples,
 )
 from rp01.evaluation.eval_experts import evaluate_branch_on_samples
+from rp01.evaluation.plots import plot_phase_a_reliability, plot_phase_a_rj_vs_global_qc
 from rp01.experts.wrappers import load_expert
 from rp01.reliability.estimator import ReliabilityEstimator
 from rp01.reliability.qc import compute_region_qc
@@ -137,6 +139,13 @@ def _build_report(
         ["Branch", "n_total", "n_fit", "n_excl", "n_empty_gt_excl", "Model", "OOF ρ", "OOF MAE", "Global-QC ρ", "Global-QC MAE", "Reject %"],
         srows,
     ))
+    lines.extend([
+        "",
+        "## 3. Diagnostic Plots",
+        "",
+        "![Phase A Reliability Scatter](figures/phase_a_reliability_scatter.png)",
+        "![Branch Reliability vs Global QC](figures/phase_a_rj_vs_global_qc.png)",
+    ])
     return "\n".join(lines) + "\n"
 
 
@@ -144,9 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="RP01 Phase A offline expert validation & reliability calibration")
     parser.add_argument("--config", type=str, default="configs/phase_a.yaml")
     parser.add_argument("--output-dir", type=str, default=None)
-    parser.add_argument("--device", type=str, default="auto", choices=["auto", "cpu", "cuda"])
-    parser.add_argument("--amp", type=str, default="bf16", choices=["none", "bf16"])
-    parser.add_argument("--branches", nargs="+", default=["vessel", "av", "od_oc", "lesion"], choices=["vessel", "av", "od_oc", "lesion"])
+    parser.add_argument("--device", type=str, default=None, choices=["auto", "cpu", "cuda"])
+    parser.add_argument("--amp", type=str, default=None, choices=["none", "bf16"])
+    parser.add_argument("--branches", nargs="+", default=None, choices=["vessel", "av", "od_oc", "lesion"])
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--simulate-cimt-res", type=int, default=None)
     parser.add_argument("--lesion-stride", type=int, default=None)
@@ -155,19 +164,22 @@ def main(argv: list[str] | None = None) -> int:
     cfg = PhaseAConfig.from_yaml(args.config)
     out_dir = Path(args.output_dir) if args.output_dir else cfg.output_dir
     out_dir.mkdir(parents=True, exist_ok=True)
-    device = _resolve_device(args.device)
-    use_amp = args.amp == "bf16" and device == "cuda"
+    device = _resolve_device(args.device if args.device is not None else cfg.device)
+    amp = args.amp if args.amp is not None else cfg.amp
+    branches = list(args.branches) if args.branches is not None else list(cfg.branches)
+    simulate_cimt_res = args.simulate_cimt_res if args.simulate_cimt_res is not None else cfg.simulate_cimt_res
+    use_amp = amp == "bf16" and device == "cuda"
     lesion_stride = args.lesion_stride if args.lesion_stride is not None else cfg.lesion_stride
 
     data_root = cfg.data_root
     ckpt_root = cfg.checkpoints_dir
 
     # Load needed cohorts once (strictly leakage-free)
-    need_maples = any(b in args.branches for b in ("vessel", "od_oc", "lesion"))
-    need_lesav = any(b in args.branches for b in ("vessel", "av"))
-    need_reta = "vessel" in args.branches
-    need_idrid_od = "od_oc" in args.branches
-    need_idrid_les = "lesion" in args.branches
+    need_maples = any(b in branches for b in ("vessel", "od_oc", "lesion"))
+    need_lesav = any(b in branches for b in ("vessel", "av"))
+    need_reta = "vessel" in branches
+    need_idrid_od = "od_oc" in branches
+    need_idrid_les = "lesion" in branches
 
     maples = (
         load_maples_dr_samples(
@@ -205,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         key = (sample.dataset, sample.image_id)
         if key not in qc_cache:
             assert sample.rgb is not None and sample.fov_mask is not None
-            eval_rgb, eval_fov = _eval_view(sample.rgb, sample.fov_mask, args.simulate_cimt_res)
+            eval_rgb, eval_fov = _eval_view(sample.rgb, sample.fov_mask, simulate_cimt_res)
             pred_od = od_oc_expert.predict(eval_rgb, fov_mask=eval_fov).pred_mask[0]
             qc_cache[key] = compute_region_qc(eval_rgb, eval_fov, od_mask=pred_od, qc_size=cfg.qc_size)
         return qc_cache[key]
@@ -213,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     metrics_by_branch: dict[str, pd.DataFrame] = {}
     rel_rows: list[dict[str, Any]] = []
 
-    for branch in args.branches:
+    for branch in branches:
         samples = cohorts_for_branch[branch]
         if not samples:
             continue
@@ -232,16 +244,18 @@ def main(argv: list[str] | None = None) -> int:
                 base_size=cfg.lesion_base_size,
                 patch_size=cfg.lesion_patch_size,
                 stride=lesion_stride,
+                batch_size=cfg.lesion_batch_size,
                 threshold=cfg.lesion_thresholds,
             )
 
-        df_m = evaluate_branch_on_samples(branch, expert, samples, simulate_cimt_res=args.simulate_cimt_res)
+        print(f"[phase_a] Starting branch={branch} ({len(samples)} images) on {device}/{amp}", flush=True)
+        df_m = evaluate_branch_on_samples(branch, expert, samples, simulate_cimt_res=simulate_cimt_res)
         df_m.to_csv(out_dir / f"metrics_{branch}.csv", index=False)
         metrics_by_branch[branch] = df_m
 
-        for idx, s in enumerate(samples):
+        for idx, s in tqdm(enumerate(samples), total=len(samples), desc=f"Phase A [{branch}]", unit="img"):
             assert s.rgb is not None and s.fov_mask is not None
-            eval_rgb, eval_fov = _eval_view(s.rgb, s.fov_mask, args.simulate_cimt_res)
+            eval_rgb, eval_fov = _eval_view(s.rgb, s.fov_mask, simulate_cimt_res)
             qc = _get_qc(s)
             stab = compute_transform_stability(branch, expert, eval_rgb, eval_fov, perturbations=cfg.perturbations)
             m_row = df_m.iloc[idx]
@@ -256,10 +270,21 @@ def main(argv: list[str] | None = None) -> int:
                 **qc,
                 **stab,
             })
+        print(f"[phase_a] Finished branch={branch} ({len(samples)} images)", flush=True)
 
     rel_df = pd.DataFrame(rel_rows)
-    est = ReliabilityEstimator(qc_blur_reject=cfg.qc_blur_reject, qc_fov_min=cfg.qc_fov_min, r_min=cfg.r_min)
-    summaries = est.fit(rel_df)
+    est = ReliabilityEstimator(
+        qc_blur_reject=cfg.qc_blur_reject,
+        qc_fov_min=cfg.qc_fov_min,
+        r_min=cfg.r_min,
+        min_samples_gbr=cfg.reliability_min_samples_gbr,
+        ridge_alpha=cfg.reliability_ridge_alpha,
+        gbr_n_estimators=cfg.reliability_gbr_n_estimators,
+        gbr_max_depth=cfg.reliability_gbr_max_depth,
+        gbr_learning_rate=cfg.reliability_gbr_learning_rate,
+        random_state=cfg.seed,
+    )
+    summaries = est.fit(rel_df, cv_splits=cfg.reliability_cv_splits)
 
     # Record predicted r_j & missing_flag for inspection (never saved as input features)
     r_vals = np.full(len(rel_df), np.nan, dtype=np.float64)
@@ -274,9 +299,12 @@ def main(argv: list[str] | None = None) -> int:
 
     rel_df.to_csv(out_dir / "reliability_features.csv", index=False)
     est.save(out_dir / "reliability_calibrator.joblib")
+    plot_phase_a_reliability(rel_df, summaries, out_dir / "figures" / "phase_a_reliability_scatter.png")
+    plot_phase_a_rj_vs_global_qc(summaries, out_dir / "figures" / "phase_a_rj_vs_global_qc.png")
 
-    report = _build_report(cfg, metrics_by_branch, summaries, rel_df, device, args.amp, args.simulate_cimt_res)
+    report = _build_report(cfg, metrics_by_branch, summaries, rel_df, device, amp, simulate_cimt_res)
     (out_dir / "PHASE_A_REPORT.md").write_text(report, encoding="utf-8")
+    print(f"[phase_a] Report and figures written to {out_dir}", flush=True)
     return 0
 
 
