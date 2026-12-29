@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import sys
 
@@ -9,7 +10,8 @@ import torch
 from rp01.experts.wrappers import load_expert
 
 CKPT_DIR = Path("checkpoints")
-EYES_DIR = Path(r"C:\Users\THANH CONG\Documents\eyes")
+_env_eyes = os.environ.get("RP01_EYES_REF_DIR")
+EYES_DIR = Path(_env_eyes) if _env_eyes else Path("../eyes")
 
 CKPTS = {
     "vessel": CKPT_DIR / "vessels" / "best_vessel_model.pth",
@@ -55,7 +57,7 @@ def test_unknown_branch_raises():
         load_expert("invalid", CKPTS["vessel"], device="cpu")
 
 
-@pytest.mark.skipif(not EYES_DIR.exists(), reason="Documents/eyes reference repo not present")
+@pytest.mark.skipif(not EYES_DIR.exists(), reason="Reference eyes repo not configured (set RP01_EYES_REF_DIR)")
 def test_wrappers_parity_with_eyes_reference():
     if str(EYES_DIR) not in sys.path:
         sys.path.insert(0, str(EYES_DIR))

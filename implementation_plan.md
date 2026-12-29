@@ -4,11 +4,11 @@
 
 **Goal:** Xây dựng package Python độc lập, không rò rỉ dữ liệu và sẵn sàng chạy trên Google Colab (`rp01/`) để kiểm định toàn bộ 4 mô hình chuyên gia phân đoạn đáy mắt (`vessel`, `av`, `od_oc`, `lesion`) trên 4 bộ dữ liệu đã kiểm toán (`MAPLES-DR+MESSIDOR`, `IDRiD Test`, `RETA Train`, `LES-AV`) và huấn luyện bộ ước lượng độ tin cậy từng nhánh $r_j \in [0, 1]$ dựa trên QC vùng ảnh và độ ổn định qua biến đổi (tuyệt đối không dùng xác suất lớp đầu ra).
 
-**Architecture:** Kiến trúc modular `rp01/` đặt tại `C:\Users\THANH CONG\Downloads\fundus_research\rp01\`, không phụ thuộc runtime vào `C:\Users\THANH CONG\Documents\eyes\` để dễ nén/upload thẳng lên Google Colab. Các mô hình và hàm tiền xử lý khớp chính xác với lúc train (`letterbox 512` + `/255.0` cho 3 U-Net; `letterbox 2048` + `ben_graham_equalize(sigma=30.0)` + sliding-window `512px` Gaussian cho `AttentionUNet`). Một CLI duy nhất `python -m rp01.run_phase_a` phục vụ cả smoke test CPU cục bộ (`--limit 2`) lẫn full run trên Colab L4/A100 (`--device cuda --amp bf16`), xuất bảng CSV, `reliability_calibrator.joblib` và `PHASE_A_REPORT.md`.
+**Architecture:** Kiến trúc modular `rp01/` đặt tại `rp01/`, không phụ thuộc runtime vào `<eyes_ref_repo>/` để dễ nén/upload thẳng lên Google Colab. Các mô hình và hàm tiền xử lý khớp chính xác với lúc train (`letterbox 512` + `/255.0` cho 3 U-Net; `letterbox 2048` + `ben_graham_equalize(sigma=30.0)` + sliding-window `512px` Gaussian cho `AttentionUNet`). Một CLI duy nhất `python -m rp01.run_phase_a` phục vụ cả smoke test CPU cục bộ (`--limit 2`) lẫn full run trên Colab L4/A100 (`--device cuda --amp bf16`), xuất bảng CSV, `reliability_calibrator.joblib` và `PHASE_A_REPORT.md`.
 
 **Tech Stack:** Python 3.11, PyTorch (`cpu` cục bộ / `cuda` `bf16` trên Colab L4 & A100), OpenCV, Pillow, NumPy, Pandas, SciPy, scikit-learn, joblib, PyYAML, `maples-dr`, `pytest`.
 
-**Spec:** [rp01_pipeline_implementation_plan.md](file:///C:/Users/THANH%20CONG/Downloads/fundus_research/rp01_pipeline_implementation_plan.md), [project_fundus_rp01_context.md](file:///C:/Users/THANH%20CONG/Downloads/fundus_research/project_fundus_rp01_context.md), [phase1_verification_report.md](file:///C:/Users/THANH%20CONG/Downloads/fundus_research/phase1_verification_report.md).
+**Spec:** [rp01_pipeline_implementation_plan.md](rp01_pipeline_implementation_plan.md), [project_fundus_rp01_context.md](project_fundus_rp01_context.md), [phase1_verification_report.md](phase1_verification_report.md).
 
 ---
 
@@ -27,7 +27,7 @@
 
 ## Global Constraints
 
-- **READ-ONLY** tuyệt đối trên `dataset/`, `checkpoints/`, `MAPLES-DR/`, và `C:\Users\THANH CONG\Documents\eyes\`.
+- **READ-ONLY** tuyệt đối trên `dataset/`, `checkpoints/`, `MAPLES-DR/`, và `<eyes_ref_repo>/`.
 - **Chống rò rỉ dữ liệu cứng:** `load_idrid_samples(..., split="train", task="lesion")` bắt buộc `raise ValueError` (do `best_patch_lesion_model.pth` đã train trên 54 ảnh `IDRiD train`). `RETA train` (54 ảnh) chỉ được gán cho nhánh `vessel`, không bao giờ chấm `lesion`.
 - **Cấu hình chính xác 4 checkpoint expert:**
   - `vessel` → `checkpoints/vessels/best_vessel_model.pth`: `UNet(in_channels=3, num_classes=1, norm_type="batch")`, input `512×512` RGB `/255.0`, sigmoid threshold `0.5`.
@@ -35,7 +35,7 @@
   - `od_oc` → `checkpoints/optic_disc_cup/best_od_oc_model.pth`: `UNet(in_channels=3, num_classes=2, norm_type="group", num_groups=8)`, input `512×512` RGB `/255.0`, sigmoid threshold `0.5` (`ch0=OD, ch1=OC`).
   - `lesion` → `checkpoints/lesions/best_patch_lesion_model.pth`: `AttentionUNet(in_channels=3, num_classes=4)`, input `2048×2048` letterbox + `ben_graham_equalize(sigma=30.0)` + `/255.0`, sliding-window `patch_size=512`, `stride=512` (cấu hình được `256`), sigmoid thresholds `(0.60, 0.65, 0.55, 0.55)` cho `(MA, HE, EX, SE)`.
 - **Ánh xạ tổn thương `MAPLES-DR` ↔ `IDRiD`:** `ch0=MA ↔ microaneurysms`, `ch1=HE ↔ hemorrhages`, `ch2=EX ↔ exudates`, `ch3=SE ↔ cotton_wool_spots`. Vùng `brightUncertains` & `redUncertains` lưu riêng trong `ignore_masks` để báo cáo song song (bỏ qua vùng uncertain vs tính chặt).
-- **Môi trường test cục bộ:** Toàn bộ `pytest tests/ -v` chạy offline trên CPU `.venv` (`C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe`) trong `< 30s`.
+- **Môi trường test cục bộ:** Toàn bộ `pytest tests/ -v` chạy offline trên CPU `.venv` trong `< 30s`.
 
 ## Review Focus
 
@@ -140,7 +140,7 @@ def test_ben_graham_zeros_outside_fov():
 ```
 
 - [ ] **Step 2: Run test to verify RED**
-  - Run: `& "C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe" -m pytest tests/test_image_utils.py -v`
+  - Run: `python -m pytest tests/test_image_utils.py -v`
   - Expected: `ModuleNotFoundError: No module named 'rp01'`
 
 - [ ] **Step 3: Implement `configs/phase_a.yaml`, `rp01/config.py`, and `rp01/utils/image.py`**
@@ -181,7 +181,7 @@ def test_ben_graham_zeros_outside_fov():
 - [ ] **Step 2: Run test to verify RED**
 - [ ] **Step 3: Implement `rp01/experts/architectures.py` and `rp01/experts/wrappers.py`**
 - [ ] **Step 4: Run test to verify GREEN**
-  - Run: `& "C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe" -m pytest tests/test_experts.py -v`
+  - Run: `python -m pytest tests/test_experts.py -v`
   - Expected: `3 passed`
 
 ---
@@ -310,7 +310,7 @@ def test_ben_graham_zeros_outside_fov():
 - [ ] **Step 2: Run test to verify RED**
 - [ ] **Step 3: Implement `rp01/run_phase_a.py`**
 - [ ] **Step 4: Run full local test suite to verify GREEN**
-  - Run: `& "C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe" -m pytest tests/ -v`
+  - Run: `python -m pytest tests/ -v`
   - Expected: toàn bộ test pass offline trên CPU trong `< 30s`.
 
 ---
@@ -318,9 +318,8 @@ def test_ben_graham_zeros_outside_fov():
 ## Verification Plan
 
 ### Automated Tests (Local CPU)
-```powershell
-$env:PYTHONIOENCODING="utf-8"
-& "C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe" -m pytest tests/ -v
+```bash
+python -m pytest tests/ -v
 ```
 - Smoke test CLI đầy đủ với `--limit 1` trên CPU cho cả 4 nhánh (nhánh `lesion` chạy chậm hơn trên CPU nên mặc định tách cờ hoặc dùng `--lesion-stride 512`).
 

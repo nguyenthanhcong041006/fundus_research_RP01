@@ -33,10 +33,10 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-WORKSPACE = Path(r"C:\Users\THANH CONG\Downloads\fundus_research")
+WORKSPACE = Path(__file__).resolve().parent
 DATASET_DIR = WORKSPACE / "dataset"
 CKPT_DIR = WORKSPACE / "checkpoints"
-EYES_DIR = Path(r"C:\Users\THANH CONG\Documents\eyes")
+EYES_DIR = Path(os.environ["RP01_EYES_REF_DIR"]) if os.environ.get("RP01_EYES_REF_DIR") else (WORKSPACE.parent / "eyes")
 REPORT_PATH = WORKSPACE / "phase1_verification_report.md"
 
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif"}
@@ -441,42 +441,42 @@ def inspect_checkpoints() -> tuple[str, list[dict[str, str]]]:
     # Provenance mapped from verified reads of Documents/eyes/src/training/*.py & configs/train_config.yaml
     provenance_map = {
         "best_av_model.pth": {
-            "script": r"C:\Users\THANH CONG\Documents\eyes\src\training\train_artery_vein.py",
+            "script": "src/training/train_artery_vein.py",
             "dataset": "RITE (`manifests/artery_vein/rite_train.csv`, val_split=0.2 seed=42; test: `rite_test.csv`)",
             "input": "512x512 RGB (letterbox)",
             "output": "3-class pixel segmentation logits (`0=bg, 1=artery, 2=vein`)",
             "leakage": "Không trùng trực tiếp với IDRiD/RETA/MAPLES-DR (RITE xây từ DRIVE).",
         },
         "best_vessel_model.pth": {
-            "script": r"C:\Users\THANH CONG\Documents\eyes\src\training\train_vessels.py",
+            "script": "src/training/train_vessels.py",
             "dataset": "DRIVE (`manifests/vessel/drive_train.csv`, val_split=0.2 seed=42; test: `drive_test.csv`)",
             "input": "512x512 RGB (letterbox)",
             "output": "1-class binary pixel segmentation logits (vessel mask, sigmoid)",
             "leakage": "Không trùng trực tiếp với IDRiD/RETA/MAPLES-DR.",
         },
         "best_od_oc_model.pth": {
-            "script": r"C:\Users\THANH CONG\Documents\eyes\src\training\train_optic_disc_cup.py",
+            "script": "src/training/train_optic_disc_cup.py",
             "dataset": "REFUGE2 (`manifests/optic_disc_cup/refuge2_{train,val,test}.csv`, 400/400/400)",
             "input": "512x512 RGB (letterbox)",
             "output": "2-channel pixel segmentation logits (`ch0=Optic Disc, ch1=Optic Cup`, sigmoid)",
             "leakage": "Không trùng trực tiếp với IDRiD/RETA/MAPLES-DR.",
         },
         "best_patch_lesion_model.pth": {
-            "script": r"C:\Users\THANH CONG\Documents\eyes\src\training\train_patch_lesions.py",
+            "script": "src/training/train_patch_lesions.py",
             "dataset": "IDRiD (`manifests/dr_lesions/idrid_lesions_train.csv`, val_split=0.2 seed=42; test: `idrid_lesions_test.csv`)",
             "input": "2048x2048 base (letterbox + Ben Graham equalize sigma=30), sliding-window patch 512x512",
             "output": "4-class pixel segmentation logits (`ch0=MA, ch1=HE, ch2=EX, ch3=SE`, sigmoid)",
             "leakage": "CẢNH BÁO CAO: ĐÃ TRAIN TRỰC TIẾP TRÊN TẬP TRAIN IDRiD (54 ảnh). Nếu kiểm định trên IDRiD train hoặc RETA train (cùng 54 ảnh IDRiD) sẽ bị RÒ RỈ DỮ LIỆU. Chỉ tập IDRiD Test (27 ảnh) là tách biệt với quá trình train (theo code).",
         },
         "best_dr_classifier.pth": {
-            "script": r"C:\Users\THANH CONG\Documents\eyes\src\training\train_dr_grading.py",
+            "script": "src/training/train_dr_grading.py",
             "dataset": "APTOS 2019 (`manifests/dr_grading/aptos_train.csv`, val_split=0.2 seed=42)",
             "input": "512x512 RGB (letterbox)",
             "output": "5-class DR grading logits (`0..4`, softmax)",
             "leakage": "Không trùng trực tiếp với IDRiD/RETA/MAPLES-DR (tuy nhiên cần kiểm tra trùng lặp ảnh ngoài nếu cần).",
         },
         "best_odir_classifier.pth": {
-            "script": r"C:\Users\THANH CONG\Documents\eyes\src\training\train_multi_disease.py",
+            "script": "src/training/train_multi_disease.py",
             "dataset": "ODIR-5K (`manifests/multi_disease/odir_{train,val}.csv`)",
             "input": "512x512 RGB (letterbox)",
             "output": "8-class multi-label logits (`N, D, G, C, A, H, M, O`, sigmoid)",

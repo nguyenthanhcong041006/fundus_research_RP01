@@ -1,8 +1,8 @@
 # Báo cáo Kiểm toán Dữ liệu & Checkpoint Giai đoạn 1 — RP01
 
 - **Thời gian chạy:** `2026-12-29 18:04:27`
-- **Workspace:** `C:\Users\THANH CONG\Downloads\fundus_research`
-- **Script thực thi:** `C:\Users\THANH CONG\Downloads\fundus_research\audit_rp01.py`
+- **Workspace:** `.`
+- **Script thực thi:** `audit_rp01.py`
 - **Chế độ:** **READ-ONLY** (không sửa, xóa, di chuyển bất kỳ dữ liệu gốc hay checkpoint nào).
 
 ---
@@ -128,7 +128,7 @@
 | `checkpoints\vessels\best_vessel_model.pth` | 53,638,763 | 51.15 MB |
 
 ### 2.2 Tìm mã nguồn, config & log đi kèm
-- Trong `C:\Users\THANH CONG\Downloads\fundus_research` (loại trừ `dataset/` và `audit_rp01.py`): **23** tệp mã nguồn/config/log.
+- Trong `.` (loại trừ `dataset/` và `audit_rp01.py`): **23** tệp mã nguồn/config/log.
   - `MAPLES-DR\.github\workflows\documentation.yml`
   - `MAPLES-DR\docs\source\conf.py`
   - `MAPLES-DR\docs\source\examples\visualisation.ipynb`
@@ -149,7 +149,7 @@
   - `MAPLES-DR\tests\test_maples_dr_cache.py`
   - `MAPLES-DR\tests\test_maples_dr_config.py`
   - `MAPLES-DR\tests\test_maples_dr_dataset.py`
-- Trong dự án gốc `C:\Users\THANH CONG\Documents\eyes`: **TÌM THẤY ĐẦY ĐỦ MÃ NGUỒN & CONFIG**:
+- Trong dự án gốc `<eyes_ref_repo>`: **TÌM THẤY ĐẦY ĐỦ MÃ NGUỒN & CONFIG**:
   - Configs (5): `classification.yaml`, `evaluation.yaml`, `preprocessing.yaml`, `segmentation.yaml`, `train_config.yaml`
   - Models (7): `__init__.py`, `attention_unet.py`, `densenet.py`, `efficientnet.py`, `fusion_model.py`, `losses.py`, `unet.py`
   - Training scripts (9): `__init__.py`, `resume_utils.py`, `train_artery_vein.py`, `train_dr_grading.py`, `train_lesions.py`, `train_multi_disease.py`, `train_optic_disc_cup.py`, `train_patch_lesions.py`, `train_vessels.py`
@@ -191,7 +191,7 @@
 | `up4.conv.double_conv.4.num_batches_tracked` | `()` | `torch.int64` |
 | `outc.conv.weight` | `(3, 64, 1, 1)` | `torch.float32` |
 | `outc.conv.bias` | `(3,)` | `torch.float32` |
-- **Truy vết nguồn huấn luyện (từ `C:\Users\THANH CONG\Documents\eyes\src\training\train_artery_vein.py`):**
+- **Truy vết nguồn huấn luyện (từ `<eyes_ref_repo>/src/training/train_artery_vein.py`):**
   - Tập dữ liệu: RITE (`manifests/artery_vein/rite_train.csv`, val_split=0.2 seed=42; test: `rite_test.csv`)
   - Tiền xử lý/input: 512x512 RGB (letterbox)
   - Đầu ra: 3-class pixel segmentation logits (`0=bg, 1=artery, 2=vein`)
@@ -230,7 +230,7 @@
 | `base.features.8.1.num_batches_tracked` | `()` | `torch.int64` |
 | `base.classifier.1.weight` | `(5, 1280)` | `torch.float32` |
 | `base.classifier.1.bias` | `(5,)` | `torch.float32` |
-- **Truy vết nguồn huấn luyện (từ `C:\Users\THANH CONG\Documents\eyes\src\training\train_dr_grading.py`):**
+- **Truy vết nguồn huấn luyện (từ `<eyes_ref_repo>/src/training/train_dr_grading.py`):**
   - Tập dữ liệu: APTOS 2019 (`manifests/dr_grading/aptos_train.csv`, val_split=0.2 seed=42)
   - Tiền xử lý/input: 512x512 RGB (letterbox)
   - Đầu ra: 5-class DR grading logits (`0..4`, softmax)
@@ -269,7 +269,7 @@
 | `base.features.norm5.num_batches_tracked` | `()` | `torch.int64` |
 | `base.classifier.1.weight` | `(8, 1024)` | `torch.float32` |
 | `base.classifier.1.bias` | `(8,)` | `torch.float32` |
-- **Truy vết nguồn huấn luyện (từ `C:\Users\THANH CONG\Documents\eyes\src\training\train_multi_disease.py`):**
+- **Truy vết nguồn huấn luyện (từ `<eyes_ref_repo>/src/training/train_multi_disease.py`):**
   - Tập dữ liệu: ODIR-5K (`manifests/multi_disease/odir_{train,val}.csv`)
   - Tiền xử lý/input: 512x512 RGB (letterbox)
   - Đầu ra: 8-class multi-label logits (`N, D, G, C, A, H, M, O`, sigmoid)
@@ -312,7 +312,7 @@
 > **Kiểm tra đặc biệt `best_patch_lesion_model.pth`:**
 > - Lớp đầu ra cuối: `outc.weight` shape `(4, 64, 1, 1)` (`ndim=4`, kernel `1x1 Conv2d`), `outc.bias` shape `(4,)`.
 > - **Kết luận chắc chắn:** Đầu ra là **pixel-level segmentation mask logits** (KHÔNG phải patch classification logits), với **4 kênh lớp đầu ra** (xác nhận theo `train_patch_lesions.py` & `test_all_checkpoints.py`: `0=MA, 1=HE, 2=EX, 3=SE`).
-- **Truy vết nguồn huấn luyện (từ `C:\Users\THANH CONG\Documents\eyes\src\training\train_patch_lesions.py`):**
+- **Truy vết nguồn huấn luyện (từ `<eyes_ref_repo>/src/training/train_patch_lesions.py`):**
   - Tập dữ liệu: IDRiD (`manifests/dr_lesions/idrid_lesions_train.csv`, val_split=0.2 seed=42; test: `idrid_lesions_test.csv`)
   - Tiền xử lý/input: 2048x2048 base (letterbox + Ben Graham equalize sigma=30), sliding-window patch 512x512
   - Đầu ra: 4-class pixel segmentation logits (`ch0=MA, ch1=HE, ch2=EX, ch3=SE`, sigmoid)
@@ -353,7 +353,7 @@
 | `outc.conv.bias` | `(2,)` | `torch.float32` |
 
 - Kiểu normalization thực tế trong checkpoint: **GroupNorm (không có `running_mean`/`running_var`)**.
-- **Truy vết nguồn huấn luyện (từ `C:\Users\THANH CONG\Documents\eyes\src\training\train_optic_disc_cup.py`):**
+- **Truy vết nguồn huấn luyện (từ `<eyes_ref_repo>/src/training/train_optic_disc_cup.py`):**
   - Tập dữ liệu: REFUGE2 (`manifests/optic_disc_cup/refuge2_{train,val,test}.csv`, 400/400/400)
   - Tiền xử lý/input: 512x512 RGB (letterbox)
   - Đầu ra: 2-channel pixel segmentation logits (`ch0=Optic Disc, ch1=Optic Cup`, sigmoid)
@@ -392,7 +392,7 @@
 | `up4.conv.double_conv.4.num_batches_tracked` | `()` | `torch.int64` |
 | `outc.conv.weight` | `(1, 64, 1, 1)` | `torch.float32` |
 | `outc.conv.bias` | `(1,)` | `torch.float32` |
-- **Truy vết nguồn huấn luyện (từ `C:\Users\THANH CONG\Documents\eyes\src\training\train_vessels.py`):**
+- **Truy vết nguồn huấn luyện (từ `<eyes_ref_repo>/src/training/train_vessels.py`):**
   - Tập dữ liệu: DRIVE (`manifests/vessel/drive_train.csv`, val_split=0.2 seed=42; test: `drive_test.csv`)
   - Tiền xử lý/input: 512x512 RGB (letterbox)
   - Đầu ra: 1-class binary pixel segmentation logits (vessel mask, sigmoid)
@@ -603,11 +603,11 @@
 ## 4. Kiểm toán đối chứng (`RETFound`, `BMA-Net`) & bảng Excel giai đoạn 1
 
 ### 4.1 Tìm trọng số / repo `RETFound` & `BMA-Net`
-- Trong `C:\Users\THANH CONG\Downloads\fundus_research`: **KHÔNG TÌM THẤY**
-- Trong `C:\Users\THANH CONG\Documents\eyes`: **KHÔNG TÌM THẤY**
+- Trong `.`: **KHÔNG TÌM THẤY**
+- Trong `<eyes_ref_repo>`: **KHÔNG TÌM THẤY**
 
 ### 4.2 Schema bảng Excel giai đoạn 1
-- Đã xác nhận bản trong workspace: `C:\Users\THANH CONG\Downloads\fundus_research\PHASE1_70_IMAGES_VERIFICATION.xlsx` (43,213 bytes) — chỉ dùng tham khảo kỹ thuật (cohort cận thị 70 ảnh, không chứa nhãn CIMT).
+- Đã xác nhận bản trong workspace: `PHASE1_70_IMAGES_VERIFICATION.xlsx` (43,213 bytes) — chỉ dùng tham khảo kỹ thuật (cohort cận thị 70 ảnh, không chứa nhãn CIMT).
 
 | Sheet | Số dòng (max_row) | Số cột (max_column) | Tên cột (tối đa 15 cột đầu) |
 | --- | --- | --- | --- |
@@ -623,10 +623,10 @@
 - **GPU hệ thống (`Win32_VideoController`):** `Intel(R) Iris(R) Xe Graphics | AdapterRAM=2147479552 | Driver=32.0.101.7095` (lưu ý: WMI `AdapterRAM` trên Intel tích hợp là giới hạn 32-bit/shared memory, không phải VRAM rời CUDA).
 - **CPU:** `11th Gen Intel(R) Core(TM) i5-1155G7 @ 2.50GHz | Cores=4 | Logical=8` | `os.cpu_count()` = **8**
 - **RAM hệ thống:** Tổng **15.71 GB**, trống khả dụng **2.89 GB** (mức sử dụng **81%**).
-- **Ổ đĩa tại `C:\Users\THANH CONG\Downloads\fundus_research`:** Tổng **460.94 GB**, đã dùng **418.52 GB**, còn trống **42.42 GB**.
+- **Ổ đĩa tại `.`:** Tổng **460.94 GB**, đã dùng **418.52 GB**, còn trống **42.42 GB**.
 
 ### 5.2 Phiên bản Python & thư viện ML (trong `.venv` đang chạy)
-- **Python executable:** `C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe`
+- **Python executable:** `<venv>/python.exe`
 - **Python version:** `3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]`
 - **CUDA trong PyTorch:** `torch.version.cuda = None`, `torch.cuda.is_available() = False`
 - **MPS available:** `False`
@@ -649,7 +649,7 @@
 | `xlrd` | `2.0.2` | OK |
 | `psutil` | — | MISSING (`ModuleNotFoundError`) |
 
-- **Python hệ thống khác:** `C:\Users\THANH CONG\AppData\Local\Programs\Python\Python311\python.exe | 3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]` (không dùng làm môi trường chính).
+- **Python hệ thống khác:** `<system_python>/python.exe | 3.11.9` (không dùng làm môi trường chính).
 
 ## 6. Bảng tổng hợp trạng thái & Quyết định chốt Phase 1 (Sign-off)
 

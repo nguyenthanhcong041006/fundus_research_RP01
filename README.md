@@ -60,9 +60,12 @@ Research codebase for **RP01**: **Reliability-Guided Adaptive Fusion** for class
 
 ## 3. Local Verification (CPU)
 
-```powershell
-$env:PYTHONIOENCODING="utf-8"
-& "C:\Users\THANH CONG\Documents\eyes\.venv\Scripts\python.exe" -m pytest tests/ -v
+```bash
+# Run inside your activated Python 3.11+ virtual environment
+python -m pytest tests/ -v
+
+# Optional: enable numerical parity test against the original eyes reference repo
+RP01_EYES_REF_DIR=../eyes python -m pytest tests/test_experts.py -v
 ```
 
 ---
