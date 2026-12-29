@@ -1,0 +1,20 @@
+data_root: "dataset"
+checkpoints_dir: "checkpoints"
+output_dir: "outputs/phase_a"
+seed: 42
+
+expert_image_size: 512
+vessel_threshold: 0.5
+od_oc_threshold: 0.5
+
+lesion_base_size: 2048
+lesion_patch_size: 512
+lesion_stride: 512
+lesion_thresholds: [0.60, 0.65, 0.55, 0.55]
+
+qc_size: 512
+qc_blur_reject: 20.0
+qc_fov_min: 0.20
+r_min: 0.10
+
+perturbations: ["hflip", "gamma_up", "gamma_down"]
