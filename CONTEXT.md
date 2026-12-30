@@ -7,7 +7,7 @@
 ## 1. Project Overview & Repository
 - **Research Project:** **RP01 — Reliability-Guided Adaptive Fusion** for binary classification of carotid intima-media thickness (**CIMT**) from bilateral 2D retinal fundus images.
 - **GitHub Remote:** `https://github.com/nguyenthanhcong041006/fundus_research_RP01.git`
-- **Branch / Last Pushed Commit:** `main` @ `065da7d` (`chore: replace all absolute paths with relative/portable paths`)
+- **Branch / Last Pushed Commit:** `main` @ `939dac7` (`feat: add Phase B pipeline, 11 paper figures, governance docs, and detailed README`)
 - **Key Documents:**
   - `AGENTS.md` — mandatory rules (no unapproved commit/push, always maintain `CONTEXT.md`, relative paths, anti-leakage)
   - `README.md` — English overview, detailed end-to-end RP01 Mermaid pipeline & stage walkthrough, 11 publication figures table, and Colab L4/A100 runbook
@@ -61,7 +61,21 @@ Verified directly on disk (full details in `phase1_verification_report.md`):
 - **Phase 1 Reference Excel:** `PHASE1_70_IMAGES_VERIFICATION.xlsx` (3 sheets, myopia 70-image cohort) — technical reference only.
 - **Compute Plan:** Local machine is CPU-only (`Intel Iris Xe`, 15.71 GB RAM, `torch 2.15.0+cpu`). Training/full inference runs on **Google Colab (L4 24GB + A100 40/80GB)**.
 
-### Phase A — Offline Expert Validation & Reliability Calibration: **CODE COMPLETE (`27/27` tests passing), PENDING COLAB FULL RUN**
+### Phase A — Offline Expert Validation & Reliability Calibration: **COMPLETE ON COLAB L4 (`bf16`)**
+Full Colab L4 runs completed for both `phase_a_native` (`2026-12-30 11:33:23`) and `phase_a_sim512` (`2026-12-30 11:51:58`, `~18.5 min` total), synced to Drive:
+- **All 4 anti-leakage / anti-overfit locks confirmed in real outputs:** `od_oc` `n_fit=192` (`IDRiD` 81 OD-only excluded), `av` `model=ridge` (`n_fit=22 < 40`), `lesion` `n_empty_gt_excl=5` (no `IDRiD Train`), and `qc_*` uses `pred_od_mask` only.
+- **`phase_a_native` (OOF Spearman ρ vs Global-QC baseline):**
+  - `vessel` (`n=274`, `gbr`): `0.8967` vs `0.4580` (MAE `0.0277` vs `0.0732`, Reject `0.4%`); Dice: `MAPLES-DR 0.6131`, `RETA 0.5837`, `LES-AV 0.5551`.
+  - `av` (`n=22`, `ridge`): `0.8498` vs `0.8227` (MAE `0.0532` vs `0.0542`, Reject `4.5%`); pure Mean A/V Dice `0.3639` (`A=0.2769`, `V=0.4508`, `A/V Acc=0.2829`).
+  - `od_oc` (`n_fit=192/279`, `gbr`): `0.7082` vs `0.1613` (MAE `0.0930` vs `0.2812`, Reject `23.7%`); `MAPLES-DR` OD `0.5405`/Cup `0.3386`/Mean `0.4419`; `IDRiD` OD-only `0.7807`.
+  - `lesion` (`n_fit=220/225`, `gbr`): `0.5436` vs `0.3234` (MAE `0.0970` vs `0.1051`, Reject `7.1%`); `IDRiD Test` Primary `0.4588` (MA `0.4072`, HE `0.3535`, EX `0.6516`, SE `0.4241`, Empty FP `11999.4 px`); `MAPLES-DR` Primary `0.1914` (MA `0.2295`, HE `0.0822`, EX `0.3142`, SE `0.0645`, Empty FP `1310.1 px`).
+- **`phase_a_sim512` (512px simulated CIMT resolution — OOF ρ vs Global-QC):**
+  - `vessel` (`n=274`, `ridge`): `0.9074` vs `0.4454` (Reject `0.4%`); Dice: `MAPLES-DR 0.5959`, `RETA 0.5833`, `LES-AV 0.5455`.
+  - `av` (`n=22`, `ridge`): `0.8893` vs `0.8430` (Reject `4.5%`); Mean A/V Dice `0.3593` (`A=0.2761`, `V=0.4426`, `A/V Acc=0.2815`).
+  - `od_oc` (`n_fit=192/279`, `gbr`): `0.6954` vs `0.1606` (Reject `22.9%`); `MAPLES-DR` Mean `0.4455`; `IDRiD` OD-only `0.7871`.
+  - `lesion` (`n_fit=220/225`, `gbr`): `0.5353` vs `0.2496` (MAE `0.0725` vs `0.0805`, **Reject `45.8%`**); sharp degradation from 512px — `IDRiD Test` Primary `0.4588 -> 0.2940` (`HE 0.3535 -> 0.0806`, `SE 0.4241 -> 0.1385`), `MAPLES-DR` Primary `0.1914 -> 0.0983`.
+- **Core RP01 Proof:** Branch-specific `r_j` **beats Global-QC on 4/4 branches in both `native` and `sim512`**.
+- **Phase B Decision (Updated for Colab):** Switched `configs/phase_b.yaml` `phase_a_calibrator` to `outputs/phase_a_sim512/reliability_calibrator.joblib` (domain-matched to `512×512` `China-Fundus-CIMT`); added optional `--phase-a-calibrator` and `--lesion-batch-size` (default `16` on CUDA, `4` on CPU) CLI flags in `rp01/run_phase_b.py`. Keep `phase_a_native` for sensitivity comparison.
 - Standalone package `rp01/` implemented via TDD across 6 tasks:
   - `configs/phase_a.yaml` (expanded with runtime, `lesion_batch_size`, and `reliability_*` CV/Ridge/GBR params wired into `rp01/config.py`, `estimator.py`, and `run_phase_a.py`), `configs/phase_b.yaml` (training/split/fusion/baseline/calibration/bootstrap config for Phase B)
   - `rp01/config.py`, `rp01/utils/image.py`
@@ -113,3 +127,5 @@ Verified directly on disk (full details in `phase1_verification_report.md`):
 - **2026-12-29 (Plots, Progress & History):** Added `rp01/evaluation/plots.py` (7 headless `matplotlib` `Agg` 300 DPI plots) + `tests/test_plots.py`, wired `tqdm.auto` progress bars, flushed prints (every 50 patients in `extract_cimt.py`, per-epoch in `train_phase_b.py`/`bma_net.py`, per-branch in `run_phase_a.py`), `training_history.csv` / `bma_net_history.csv`, and embedded `figures/*.png` into `PHASE_A_REPORT.md` & `PHASE_B_REPORT.md`. Verified `python -m pytest tests/ -v` → **`56 passed, 1 skipped, 16 warnings in 139.18s`** and `PATH_CHECK=CLEAN (0 matches across 55 files)`. **Left uncommitted** awaiting explicit user confirmation per `AGENTS.md` Rule 1.
 - **2026-12-29 (Paper-Proof Figures & TRIPOD+AI Subgroups):** Extended `rp01/evaluation/plots.py` with 4 research proof figures (`phase_a_rj_vs_global_qc.png`, `bootstrap_delta_auroc_forest.png`, `subgroup_sensitivity_analysis.png`, `clinical_decision_curve.png`); saved `comparator_checkpoints` in `best_dev_config.json` for Holm-adjusted paired bootstrap vs fixed ablations and emitted `subgroup_sensitivity.csv` (Sex, Age, QC). Re-verified `python -m pytest tests/ -v` → **`56 passed, 1 skipped, 16 warnings in 142.86s`** and `PATH_CHECK=CLEAN (0 matches across 55 files)`. **Left uncommitted** awaiting explicit user confirmation per `AGENTS.md` Rule 1.
 - **2026-12-29 (Detailed README & Approved Push):** Rewrote `README.md` with full end-to-end Mermaid pipeline diagram, stage-by-stage explanation (Phase A, 3 branches, Adaptive Fusion formula & empty-set guard, baselines + official `BMA-Net`, dual splits + TRIPOD+AI stats), 11-figure publication table, and complete Colab L4/A100 runbook. User explicitly authorized `git commit` and `git push`.
+- **2026-12-30 (Phase A Colab Full Run Complete):** User executed both `phase_a_native` (`2026-12-30 11:33:23`) and `phase_a_sim512` (`2026-12-30 11:51:58`) on Google Colab L4 (`cuda/bf16`). All 4 anti-leakage locks passed (`od_oc n_fit=192`, `av ridge n=22`, `lesion n_empty_gt_excl=5`, `pred_od_mask` only). Branch-specific `r_j` beat Global-QC on 4/4 branches in both runs (`native`: `vessel 0.8967 vs 0.4580`, `av 0.8498 vs 0.8227`, `od_oc 0.7082 vs 0.1613`, `lesion 0.5436 vs 0.3234`; `sim512`: `0.9074 vs 0.4454`, `0.8893 vs 0.8430`, `0.6954 vs 0.1606`, `0.5353 vs 0.2496`). Key finding: 512px sharply hurts `lesion` (`IDRiD 0.4588 -> 0.2940`, `MAPLES-DR 0.1914 -> 0.0983`, `Reject% 7.1% -> 45.8%`) while `vessel`/`av`/`od_oc` stay stable.
+- **2026-12-30 (Phase B Prep & Colab Guide):** Per user request to proceed with Phase B, switched `configs/phase_b.yaml` default `phase_a_calibrator` to `outputs/phase_a_sim512/reliability_calibrator.joblib`, added `--phase-a-calibrator` and `--lesion-batch-size` (default `16` CUDA / `4` CPU) to `rp01/run_phase_b.py`. **Left uncommitted** awaiting explicit user confirmation per `AGENTS.md` Rule 1.

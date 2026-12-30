@@ -6,7 +6,7 @@ data:
   metadata_json: "dataset/CMIT/data_info.json"
   images_dir: "dataset/CMIT/Fundus_CIMT_2903 Dataset"
   image_size: 512
-  phase_a_calibrator: "outputs/phase_a_native/reliability_calibrator.joblib"
+  phase_a_calibrator: "outputs/phase_a_sim512/reliability_calibrator.joblib"
   cache_dir: "outputs/phase_b/feature_cache"
   output_dir: "outputs/phase_b"
 

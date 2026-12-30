@@ -162,13 +162,18 @@ def _run_extract_stage(cfg: PhaseBConfig, args: argparse.Namespace) -> None:
     if args.mock_experts:
         experts, calibrator = _build_mock_experts_and_calibrator()
     else:
-        calibrator = ReliabilityEstimator.load(cfg.data.phase_a_calibrator)
+        cal_path = Path(args.phase_a_calibrator) if args.phase_a_calibrator else cfg.data.phase_a_calibrator
+        calibrator = ReliabilityEstimator.load(cal_path)
+        lesion_bs = args.lesion_batch_size if args.lesion_batch_size is not None else (16 if dev == "cuda" else 4)
+        print(f"[extract] Using calibrator={cal_path} | device={dev} | lesion_batch_size={lesion_bs}", flush=True)
         ck = Path("checkpoints")
         experts = {
             "vessel": load_expert("vessel", ck / "vessels/best_vessel_model.pth", device=dev, use_amp=use_amp),
             "av": load_expert("av", ck / "artery_vein/best_av_model.pth", device=dev, use_amp=use_amp),
             "od_oc": load_expert("od_oc", ck / "optic_disc_cup/best_od_oc_model.pth", device=dev, use_amp=use_amp),
-            "lesion": load_expert("lesion", ck / "lesions/best_patch_lesion_model.pth", device=dev, use_amp=use_amp),
+            "lesion": load_expert(
+                "lesion", ck / "lesions/best_patch_lesion_model.pth", device=dev, use_amp=use_amp, batch_size=lesion_bs
+            ),
         }
     extract_cimt_feature_cache(
         cfg=cfg,
@@ -558,6 +563,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", type=str, default="configs/phase_b.yaml")
     parser.add_argument("--stage", choices=("splits", "extract", "dev", "test", "all"), required=True)
     parser.add_argument("--retfound-ckpt", type=str, default="checkpoints/retfound/RETFound_mae_natureCFP.pth")
+    parser.add_argument("--phase-a-calibrator", type=str, default=None)
+    parser.add_argument("--lesion-batch-size", type=int, default=None)
     parser.add_argument("--mock-retfound", action="store_true")
     parser.add_argument("--mock-experts", action="store_true")
     parser.add_argument("--limit", type=int, default=None)
