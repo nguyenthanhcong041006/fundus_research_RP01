@@ -72,8 +72,8 @@ def extract_lesion_od_biomarkers(
 
     od_area_ratio = float(od.sum() / fov_px)
     oc_area_ratio = float(oc.sum() / fov_px)
-    vcdr = compute_vcdr(od, oc) if od_detected > 0.0 else np.nan
-    vcdr_val = float(vcdr) if np.isfinite(vcdr) else 0.0
+    vcdr = compute_vcdr(od, oc) if od_detected > 0.0 else None
+    vcdr_val = float(vcdr) if (vcdr is not None and np.isfinite(vcdr)) else 0.0
     feats.extend([od_area_ratio, oc_area_ratio, vcdr_val, od_detected])
 
     out = np.asarray(feats, dtype=np.float32)

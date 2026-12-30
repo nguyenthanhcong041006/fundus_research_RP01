@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from rp01.experts.architectures import AttentionUNet, UNet, sliding_window_inference
 from rp01.utils.image import ben_graham_equalize, detect_fov_mask, letterbox_rgb, unpad_mask
@@ -48,11 +49,30 @@ class BaseExpert:
         self.patch_size = patch_size
         self.stride = stride
         self.batch_size = batch_size
+        self._gauss_kh: torch.Tensor | None = None
+        self._gauss_kv: torch.Tensor | None = None
+        if self.branch == "lesion" and self.device.type == "cuda":
+            k1d = cv2.getGaussianKernel(181, 30.0).astype(np.float32).ravel()
+            kt = torch.from_numpy(k1d).to(self.device)
+            self._gauss_kh = kt.view(1, 1, 1, -1).repeat(3, 1, 1, 1)
+            self._gauss_kv = kt.view(1, 1, -1, 1).repeat(3, 1, 1, 1)
+
+    def _ben_graham_gpu(self, img_lb: np.ndarray, fov_lb: np.ndarray) -> torch.Tensor:
+        assert self._gauss_kh is not None and self._gauss_kv is not None
+        x = torch.from_numpy(img_lb.transpose(2, 0, 1)).to(self.device, dtype=torch.float32).unsqueeze(0)
+        pad = self._gauss_kh.shape[-1] // 2
+        blurred = F.conv2d(F.pad(x, (pad, pad, 0, 0), mode="reflect"), self._gauss_kh, groups=3)
+        blurred = F.conv2d(F.pad(blurred, (0, 0, pad, pad), mode="reflect"), self._gauss_kv, groups=3).round()
+        enh = (4.0 * x - 4.0 * blurred + 128.0).clamp(0.0, 255.0).round()
+        fm = torch.from_numpy(fov_lb).to(self.device, dtype=torch.float32).view(1, 1, fov_lb.shape[0], fov_lb.shape[1])
+        return (enh * fm) / 255.0
 
     def _preprocess(self, rgb: np.ndarray) -> tuple[torch.Tensor, dict[str, Any], np.ndarray | None]:
         if self.branch == "lesion":
             img_lb, pad_meta = letterbox_rgb(rgb, target_size=self.base_size)
             fov_lb = detect_fov_mask(img_lb, threshold=10)
+            if self._gauss_kh is not None:
+                return self._ben_graham_gpu(img_lb, fov_lb), pad_meta, fov_lb
             img_eq = ben_graham_equalize(img_lb, sigma=30.0, fov_mask=fov_lb)
             tensor = torch.from_numpy(img_eq.transpose(2, 0, 1)).float().unsqueeze(0) / 255.0
             return tensor, pad_meta, fov_lb
@@ -64,7 +84,7 @@ class BaseExpert:
         tensor, pad_meta, fov_lb = self._preprocess(rgb)
         with torch.no_grad():
             if self.branch == "lesion":
-                probs_lb = sliding_window_inference(
+                probs_t = sliding_window_inference(
                     self.model,
                     tensor,
                     patch_size=self.patch_size,
@@ -72,10 +92,24 @@ class BaseExpert:
                     batch_size=self.batch_size,
                     device=self.device,
                     use_amp=self.use_amp,
-                )[0].cpu().numpy()
-                if fov_lb is not None:
-                    probs_lb = probs_lb * fov_lb[None, :, :]
-                prob_orig = unpad_mask(probs_lb, pad_meta, interpolation=cv2.INTER_LINEAR)
+                )
+                if self.device.type == "cuda":
+                    if fov_lb is not None:
+                        fm_t = torch.from_numpy(fov_lb).to(self.device, dtype=probs_t.dtype).view(1, 1, fov_lb.shape[0], fov_lb.shape[1])
+                        probs_t = probs_t * fm_t
+                    pt, pb = pad_meta["pad_top"], pad_meta["pad_bottom"]
+                    pl, pr = pad_meta["pad_left"], pad_meta["pad_right"]
+                    ts = pad_meta["target_size"]
+                    cropped = probs_t[:, :, pt : ts - pb, pl : ts - pr]
+                    resized = F.interpolate(
+                        cropped, size=(pad_meta["orig_h"], pad_meta["orig_w"]), mode="bilinear", align_corners=False
+                    )
+                    prob_orig = resized[0].cpu().numpy()
+                else:
+                    probs_lb = probs_t[0].cpu().numpy()
+                    if fov_lb is not None:
+                        probs_lb = probs_lb * fov_lb[None, :, :]
+                    prob_orig = unpad_mask(probs_lb, pad_meta, interpolation=cv2.INTER_LINEAR)
                 ths = self.threshold if isinstance(self.threshold, tuple) else (float(self.threshold),) * 4
                 pred_orig = np.stack([(prob_orig[c] > ths[c]).astype(np.uint8) for c in range(4)], axis=0)
             else:

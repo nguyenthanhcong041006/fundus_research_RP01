@@ -60,6 +60,21 @@ def test_biomarker_shapes_and_empty_mask_safety():
     assert np.isfinite(z_ves).all() and z_ves[0] > 0.0
 
 
+def test_lesion_od_biomarkers_when_od_present_and_cup_empty():
+    h, w = 128, 128
+    fov = np.zeros((h, w), dtype=np.uint8)
+    cv2.circle(fov, (64, 64), 56, 1, -1)
+    lesion = np.zeros((4, h, w), dtype=np.uint8)
+    od_oc = np.zeros((2, h, w), dtype=np.uint8)
+    cv2.circle(od_oc[0], (32, 64), 12, 1, -1)  # OD detected, OC empty -> compute_vcdr returns None
+
+    z_les = extract_lesion_od_biomarkers(lesion, od_oc, fov)
+    assert z_les.shape == (24,) and z_les.dtype == np.float32
+    assert np.isfinite(z_les).all()
+    assert z_les[-1] == 1.0  # od_detected
+    assert z_les[-2] == 0.0  # safe fallback for vcdr=None
+
+
 def test_global_image_reliability_monotonic_with_blur():
     rng = np.random.default_rng(0)
     base = np.zeros((256, 256, 3), dtype=np.uint8)

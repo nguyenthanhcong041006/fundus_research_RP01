@@ -107,7 +107,7 @@ def extract_cimt_feature_cache(
     out_dir: str | Path,
     limit: int | None = None,
     resume: bool = True,
-    save_every: int = 50,
+    save_every: int = 25,
     qc_blur_reject: float = 20.0,
     qc_fov_min: float = 0.20,
     r_min: float = 0.10,
