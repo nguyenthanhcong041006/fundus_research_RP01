@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 from tqdm.auto import tqdm
 
 from rp01.config import PhaseBConfig
@@ -26,6 +26,13 @@ BRANCH_ARRAY_KEYS = {
     "lesion": "z_les",
     "vessel_av": "z_ves",
 }
+
+DEFAULT_DEV_GRID: list[dict[str, Any]] = [
+    {"proj_dim": 32, "gating_hidden_dim": 32, "dropout": 0.5, "weight_decay": 0.10, "lr": 3.0e-4},
+    {"proj_dim": 32, "gating_hidden_dim": 32, "dropout": 0.5, "weight_decay": 0.25, "lr": 3.0e-4},
+    {"proj_dim": 64, "gating_hidden_dim": 32, "dropout": 0.5, "weight_decay": 0.10, "lr": 3.0e-4},
+    {"proj_dim": 64, "gating_hidden_dim": 64, "dropout": 0.4, "weight_decay": 0.05, "lr": 5.0e-4},
+]
 
 
 def load_feature_cache(cache_dir: str | Path) -> tuple[dict[str, np.ndarray], pd.DataFrame]:
@@ -146,10 +153,23 @@ def train_fusion_fold(
         demo_dim=demo_dim,
         active_branches=active_branches,
     ).to(dev)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
+    if model.demo_skip is not None:
+        demo_params = list(model.demo_skip.parameters())
+        demo_ids = {id(p) for p in demo_params}
+        vis_params = [p for p in model.parameters() if id(p) not in demo_ids]
+        optimizer = torch.optim.AdamW(
+            [
+                {"params": demo_params, "lr": lr * 3.0, "weight_decay": 1.0e-4},
+                {"params": vis_params, "lr": lr, "weight_decay": wd},
+            ]
+        )
+    else:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs), eta_min=fh.min_lr)
 
     best_auroc = -1.0
+    best_brier = float("nan")
+    best_nll = float("nan")
     best_state = None
     best_logits = np.zeros(len(val_idx), dtype=np.float64)
     best_rej = np.zeros(len(val_idx), dtype=bool)
@@ -204,6 +224,10 @@ def train_fusion_fold(
             best_state = copy.deepcopy(model.state_dict())
             best_logits = vl
             best_rej = vrj
+            if valid.sum() > 0:
+                vp = np.clip(1.0 / (1.0 + np.exp(-np.clip(vl[valid], -30.0, 30.0))), 1e-6, 1.0 - 1e-6)
+                best_brier = float(brier_score_loss(y_np[valid], vp))
+                best_nll = float(log_loss(y_np[valid], vp, labels=[0, 1]))
             patience_counter = 0
         else:
             patience_counter += 1
@@ -244,6 +268,8 @@ def train_fusion_fold(
 
     return {
         "best_val_auroc": best_auroc,
+        "best_val_brier": best_brier,
+        "best_val_nll": best_nll,
         "val_logits": best_logits,
         "val_labels": meta_df.iloc[val_idx]["label"].to_numpy(dtype=int),
         "val_patient_ids": meta_df.iloc[val_idx]["patient_id"].astype(str).tolist(),
@@ -296,7 +322,7 @@ def run_dev_experiments(
     history_rows: list[dict[str, Any]] = []
 
     total_runs = sum(
-        (2 if (include_incremental_demo and m == "branch_reliability_gating") else 1)
+        (2 if (include_incremental_demo and m in ("equal_weight", "branch_reliability_gating")) else 1)
         * len(grid) * len(use_seeds) * len(split_bundle.cv_folds)
         for m in use_modes
     )
@@ -305,11 +331,13 @@ def run_dev_experiments(
     best_entry: dict[str, Any] | None = None
     best_by_model: dict[str, tuple[float, list[str]]] = {}
     for mode in use_modes:
-        demo_settings = [0, 2] if (include_incremental_demo and mode == "branch_reliability_gating") else [0]
+        demo_settings = [0, 2] if (include_incremental_demo and mode in ("equal_weight", "branch_reliability_gating")) else [0]
         for demo_dim in demo_settings:
             run_name = f"{mode}_plus_age_sex" if demo_dim > 0 else mode
             for hp_idx, hp in enumerate(grid):
                 fold_aurocs: list[float] = []
+                fold_briers: list[float] = []
+                fold_nlls: list[float] = []
                 fold_ckpts: list[str] = []
                 fold_rejs: int = 0
                 for seed in use_seeds:
@@ -331,10 +359,12 @@ def run_dev_experiments(
                             out_ckpt=cp,
                             epochs_override=epochs_override,
                             log_every=log_every,
-                            run_label=f"{run_name} s{seed} f{fold_idx}",
+                            run_label=f"{run_name} hp{hp_idx} s{seed} f{fold_idx}",
                         )
                         pbar.update(1)
                         fold_aurocs.append(res["best_val_auroc"])
+                        fold_briers.append(res["best_val_brier"])
+                        fold_nlls.append(res["best_val_nll"])
                         fold_ckpts.append(res["ckpt_path"])
                         fold_rejs += res["n_patient_rejected"]
                         for h_row in res["history"]:
@@ -364,6 +394,8 @@ def run_dev_experiments(
                     "hp_idx": hp_idx,
                     "val_auroc_mean": mean_auc,
                     "val_auroc_std": float(np.std(fold_aurocs)),
+                    "val_brier_mean": float(np.nanmean(fold_briers)),
+                    "val_nll_mean": float(np.nanmean(fold_nlls)),
                     "total_patient_rejected": fold_rejs,
                     "n_runs": len(fold_aurocs),
                 }
@@ -403,7 +435,10 @@ def run_dev_experiments(
     fig_dir = out / "figures"
     plot_ablation_comparison(summary_df, fig_dir / "ablation_comparison.png")
     if not hist_df.empty:
-        plot_learning_curves(hist_df, fig_dir / "learning_curves.png", model_name=best_entry["best_model"])
+        best_hist = hist_df[
+            (hist_df["model"] == best_entry["best_model"]) & (hist_df["hp_idx"] == best_entry["best_hp_idx"])
+        ]
+        plot_learning_curves(best_hist, fig_dir / "learning_curves.png", model_name=best_entry["best_model"])
 
     lock_payload = {k: v for k, v in best_entry.items() if k != "sha256"}
     sha = hashlib.sha256(json.dumps(lock_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()

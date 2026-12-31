@@ -52,7 +52,7 @@ from rp01.features.retfound import RETFoundEncoder
 from rp01.models.adaptive_fusion import AdaptiveFusionNet
 from rp01.models.baselines import AgeSexBaseline, ConstantBaseline
 from rp01.reliability.estimator import ReliabilityEstimator
-from rp01.train_phase_b import apply_scalers, load_feature_cache, run_dev_experiments
+from rp01.train_phase_b import DEFAULT_DEV_GRID, apply_scalers, load_feature_cache, run_dev_experiments
 
 
 def _resolve_device(req: str) -> str:
@@ -191,12 +191,14 @@ def _run_dev_stage(cfg: PhaseBConfig) -> dict:
     split_path = cfg.data.output_dir / "splits" / "stratified_80_20.json"
     bundle = load_splits(split_path)
     dev = _resolve_device(cfg.hardware.device)
-    print(f"[dev] Running Phase B Dev CV on {dev}...", flush=True)
+    grid = DEFAULT_DEV_GRID if cfg.training.fusion_head.epochs >= 10 else None
+    print(f"[dev] Running Phase B Dev CV on {dev} (grid_size={len(grid) if grid else 1})...", flush=True)
     res = run_dev_experiments(
         cfg=cfg,
         cache_dir=cfg.data.cache_dir,
         split_bundle=bundle,
         output_dir=cfg.data.output_dir,
+        config_grid=grid,
         device=dev,
     )
     print(
@@ -235,7 +237,11 @@ def _eval_split_test(
     t_scaler = TemperatureScaler()
     if bundle.mode == "stratified_80_20" and oof_path.is_file():
         oof_df = pd.read_csv(oof_path)
-        sub = oof_df[(oof_df["model"] == lock["best_model"]) & (~oof_df["rejected"].astype(bool))]
+        sub = oof_df[
+            (oof_df["model"] == lock["best_model"])
+            & (oof_df["hp_idx"] == lock["best_hp_idx"])
+            & (~oof_df["rejected"].astype(bool))
+        ]
         if len(sub) > 0:
             t_scaler.fit(sub["logit"].to_numpy(dtype=np.float64), sub["label"].to_numpy(dtype=int))
     elif bundle.val_ids:

@@ -19,7 +19,7 @@ def test_phase_b_config_loads_all_sections():
     assert cfg.hardware.amp == "bf16"
     assert cfg.training.fusion_head.epochs == 50
     assert cfg.training.backbone_finetune.enabled is False
-    assert cfg.fusion.proj_dim == 128
+    assert cfg.fusion.proj_dim == 64
     assert cfg.fusion.ablation_modes == (
         "concat",
         "equal_weight",

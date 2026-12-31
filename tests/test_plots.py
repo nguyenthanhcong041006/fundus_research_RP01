@@ -59,12 +59,12 @@ def test_all_seven_plots_produce_valid_pngs(tmp_path: Path):
     _assert_valid_png(plot_learning_curves(hist_df, tmp_path / "p2.png", model_name="m"))
     _assert_valid_png(plot_learning_curves(hist_df[hist_df["epoch"] == 1], tmp_path / "p2_single.png", model_name="m"))
 
-    # 3. Ablation comparison
+    # 3. Ablation comparison (includes duplicate model name to confirm best-per-model dedup)
     dev_df = pd.DataFrame(
         {
-            "model": ["constant", "age_sex", "concat", "branch_reliability_gating"],
-            "val_auroc_mean": [0.50, 0.72, 0.78, 0.84],
-            "val_auroc_std": [0.00, 0.02, 0.03, 0.02],
+            "model": ["constant", "age_sex", "concat", "concat", "branch_reliability_gating"],
+            "val_auroc_mean": [0.50, 0.72, 0.75, 0.78, 0.84],
+            "val_auroc_std": [0.00, 0.02, 0.04, 0.03, 0.02],
         }
     )
     _assert_valid_png(plot_ablation_comparison(dev_df, tmp_path / "p3.png"))

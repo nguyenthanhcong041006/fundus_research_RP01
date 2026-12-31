@@ -82,3 +82,22 @@ def test_all_four_ablation_modes_and_incremental_demographics():
     assert out_sub.logits.shape == (4,)
     assert out_sub.weights.shape == (4, 2, 2)
     assert torch.allclose(out_sub.weights.sum(dim=-1), torch.ones(4, 2), atol=1e-5)
+
+
+def test_demo_skip_and_reliability_log_prior_behavior():
+    model = AdaptiveFusionNet(DIMS, mode="branch_reliability_gating", demo_dim=2).eval()
+    assert model.demo_skip is not None
+    # Zero visual gate MLP so only log(r_j) prior determines weights.
+    with torch.no_grad():
+        for g in model.gates.values():
+            for m in g.modules():
+                if isinstance(m, torch.nn.Linear):
+                    m.weight.zero_()
+                    if m.bias is not None:
+                        m.bias.zero_()
+    feats, _, m, qc, demo = _dummy_inputs(batch=1, demo_dim=2)
+    r = torch.tensor([[[0.2, 0.2, 0.9], [0.9, 0.2, 0.2]]])
+    out = model(feats, r, m, qc, demographics=demo)
+    assert float(out.weights[0, 0, 2].item()) > float(out.weights[0, 0, 0].item())
+    assert float(out.weights[0, 1, 0].item()) > float(out.weights[0, 1, 2].item())
+    assert torch.isfinite(out.logits).all()

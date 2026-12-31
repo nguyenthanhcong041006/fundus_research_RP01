@@ -50,6 +50,7 @@ class AdaptiveFusionNet(nn.Module):
         self.projectors = nn.ModuleDict(
             {
                 b: nn.Sequential(
+                    nn.Dropout(dropout),
                     nn.Linear(dims[b], proj_dim),
                     nn.LayerNorm(proj_dim),
                     nn.GELU(),
@@ -71,18 +72,28 @@ class AdaptiveFusionNet(nn.Module):
                     for b in self.branches
                 }
             )
+            self.rel_scale = nn.Parameter(torch.tensor(1.0))
             if mode == "global_qc_gating":
                 self.qc_proj = nn.Linear(4, 1)
 
         eye_dim = proj_dim * len(self.branches) if mode == "concat" else proj_dim
         agg_dim = eye_dim * 2 if eye_aggregation == "mean_and_max" else eye_dim
         self.head = nn.Sequential(
-            nn.Linear(agg_dim + demo_dim, gating_hidden_dim),
+            nn.Linear(agg_dim, gating_hidden_dim),
             nn.LayerNorm(gating_hidden_dim),
             nn.GELU(),
             nn.Dropout(dropout),
             nn.Linear(gating_hidden_dim, 1),
         )
+        self.demo_skip: nn.Linear | None = nn.Linear(demo_dim, 1) if demo_dim > 0 else None
+        if self.demo_skip is not None:
+            # Start visual branch as a small residual over the clean demographic hyperplane.
+            with torch.no_grad():
+                last = self.head[-1]
+                assert isinstance(last, nn.Linear)
+                last.weight.mul_(0.1)
+                if last.bias is not None:
+                    last.bias.zero_()
 
     def forward(
         self,
@@ -133,6 +144,7 @@ class AdaptiveFusionNet(nn.Module):
                 ],
                 dim=-1,
             )  # (B, 2, K)
+            raw_scores = raw_scores + self.rel_scale * torch.log(gate_scalars.clamp(1.0e-3, 1.0))
             masked_scores = torch.where(available, raw_scores, torch.full_like(raw_scores, -1.0e9))
             w_raw = torch.softmax(masked_scores, dim=-1) * available.float()
             w_sum = w_raw.sum(dim=-1, keepdim=True)
@@ -152,12 +164,11 @@ class AdaptiveFusionNet(nn.Module):
         else:
             z_patient = z_mean
 
-        if self.demo_dim > 0:
+        logits = self.head(z_patient).squeeze(-1)
+        if self.demo_skip is not None:
             if demographics is None:
                 demographics = torch.zeros(b_size, self.demo_dim, device=z_patient.device, dtype=z_patient.dtype)
-            z_patient = torch.cat([z_patient, demographics], dim=-1)
-
-        logits = self.head(z_patient).squeeze(-1)
+            logits = self.demo_skip(demographics).squeeze(-1) + logits
         logits = torch.where(patient_rejected, torch.zeros_like(logits), logits)
         return FusionOutput(
             logits=logits,

@@ -113,7 +113,12 @@ def plot_learning_curves(
 
 
 def plot_ablation_comparison(dev_summary_df: pd.DataFrame, out_path: str | Path) -> Path:
-    df = dev_summary_df.sort_values("val_auroc_mean", ascending=True).copy()
+    df = (
+        dev_summary_df.sort_values("val_auroc_mean", ascending=False)
+        .drop_duplicates(subset=["model"], keep="first")
+        .sort_values("val_auroc_mean", ascending=True)
+        .copy()
+    )
     labels = df["model"].astype(str).tolist()
     means = df["val_auroc_mean"].to_numpy(dtype=np.float64)
     stds = df["val_auroc_std"].fillna(0.0).to_numpy(dtype=np.float64)

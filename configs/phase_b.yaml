@@ -39,8 +39,8 @@ training:
     epochs: 50
     batch_size: 64
     optimizer: "adamw"
-    lr: 0.001
-    weight_decay: 0.01
+    lr: 0.0003
+    weight_decay: 0.1
     scheduler: "cosine"
     min_lr: 1.0e-5
     loss: "bce_with_logits"
@@ -58,9 +58,9 @@ training:
     early_stopping_patience: 5
 
 fusion:
-  proj_dim: 128
+  proj_dim: 64
   gating_hidden_dim: 64
-  dropout: 0.3
+  dropout: 0.5
   eye_aggregation: "mean_and_max"
   branches: ["global_image", "lesion", "vessel_av"]
   add_demographics_in_incremental: ["True_age", "gender"]
