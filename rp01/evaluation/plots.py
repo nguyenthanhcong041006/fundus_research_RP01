@@ -216,14 +216,28 @@ def plot_stress_test_and_risk_coverage(
     aurc: float | None,
     out_path: str | Path,
 ) -> Path:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.6))
-
-    labels = [f"[syn] {r['condition']}:{r['detail']}" for r in stress_df.to_dict(orient="records")]
+    has_multi_model = ("model" in stress_df.columns) and (stress_df["model"].nunique() > 1)
+    if has_multi_model:
+        labels = [
+            f"[syn|{r['model']}] {r['condition']}:{r['detail']}"
+            for r in stress_df.to_dict(orient="records")
+        ]
+        colors = [
+            "#2563eb" if "branch_reliability_gating" in str(r["model"]) else "#64748b"
+            for r in stress_df.to_dict(orient="records")
+        ]
+    else:
+        labels = [f"[syn] {r['condition']}:{r['detail']}" for r in stress_df.to_dict(orient="records")]
+        colors = ["#3b82f6"] * len(labels)
     vals = [float(r["auroc"]) for r in stress_df.to_dict(orient="records")]
-    colors = ["#3b82f6"] * len(vals)
     labels.extend([f"[real] low_qc (n={real_low_qc['n_low_qc']})", f"[real] high_qc (n={real_low_qc['n_high_qc']})"])
     vals.extend([float(real_low_qc["low_qc_auroc"]), float(real_low_qc["high_qc_auroc"])])
     colors.extend(["#dc2626", "#059669"])
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2,
+        figsize=(12.6, max(4.6, 0.34 * len(labels) + 1.5)) if has_multi_model else (12.0, 4.6),
+    )
 
     y_pos = np.arange(len(labels))
     ax1.barh(y_pos, vals, color=colors, alpha=0.88)
@@ -254,6 +268,7 @@ def plot_gating_weights_distribution(
     branch_names: tuple[str, ...],
     out_path: str | Path,
     blur_quantile: float = 0.20,
+    model_name: str | None = None,
 ) -> Path:
     w_flat = np.asarray(weights, dtype=np.float64).reshape(-1, len(branch_names))
     b_flat = np.asarray(blur, dtype=np.float64).reshape(-1)
@@ -273,7 +288,12 @@ def plot_gating_weights_distribution(
     ax.set_xticklabels(branch_names)
     ax.set_ylabel("Mean gating weight w_j")
     ax.set_ylim(0.0, 1.0)
-    ax.set_title("Adaptive Fusion Gating Weights: High-QC vs Low-QC Eyes")
+    title = (
+        f"Adaptive Fusion Gating Weights ({model_name}): High-QC vs Low-QC Eyes"
+        if model_name
+        else "Adaptive Fusion Gating Weights: High-QC vs Low-QC Eyes"
+    )
+    ax.set_title(title)
     ax.grid(axis="y", alpha=0.25)
     ax.legend(fontsize=8)
     return _save(fig, out_path)

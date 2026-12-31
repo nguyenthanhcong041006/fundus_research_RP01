@@ -279,14 +279,35 @@ def _eval_split_test(
         "vs_constant": boot_vs_const,
         "vs_age_sex": boot_vs_as,
     }
+    comparator_test_metrics: dict[str, dict[str, float]] = {
+        "age_sex": {
+            "auroc": float(roc_auc_score(yk, age_sex_probs[keep])) if len(np.unique(yk)) > 1 else 0.5,
+            "brier": float(np.mean((age_sex_probs[keep] - yk) ** 2)),
+        }
+    }
+    gating_info: tuple[str, np.ndarray, Any, Any] | None = None
+    preferred_gating = (
+        "branch_reliability_gating_plus_age_sex"
+        if lock["best_demo_dim"] > 0
+        else "branch_reliability_gating"
+    )
     # Pairwise bootstrap vs saved ablation comparators (concat, equal_weight, global_qc_gating, ...).
     for comp_name, comp_ckpts in lock.get("comparator_checkpoints", {}).items():
         if comp_name == lock["best_model"]:
             continue
         if not comp_ckpts or not all(Path(c).is_file() for c in comp_ckpts):
             continue
-        c_logits, _, _, _, _ = _predict_checkpoint_ensemble(comp_ckpts, arrays, meta_df, te_idx, device)
+        c_logits, _, c_weights, c_model, c_scalers = _predict_checkpoint_ensemble(
+            comp_ckpts, arrays, meta_df, te_idx, device
+        )
         c_probs = 1.0 / (1.0 + np.exp(-np.clip(c_logits, -30.0, 30.0)))
+        comparator_test_metrics[comp_name] = {
+            "auroc": float(roc_auc_score(yk, c_probs[keep])) if len(np.unique(yk)) > 1 else 0.5,
+            "brier": float(np.mean((c_probs[keep] - yk) ** 2)),
+        }
+        if lock["best_mode"] != "branch_reliability_gating" and comp_name.startswith("branch_reliability_gating"):
+            if gating_info is None or comp_name == preferred_gating:
+                gating_info = (comp_name, c_weights, c_model, c_scalers)
         boot_raw[f"vs_{comp_name}"] = paired_bootstrap_metric(
             yk, pk, c_probs[keep], pids_k, roc_auc_score,
             n_boot=cfg.evaluation.bootstrap_n, ci=cfg.evaluation.ci_level, seed=cfg.splits.split_seed,
@@ -344,6 +365,19 @@ def _eval_split_test(
             demo_dim=lock["best_demo_dim"],
             seed=cfg.splits.split_seed,
         )
+        stress_df.insert(0, "model", lock["best_model"])
+        if gating_info is not None:
+            g_name, g_weights, g_model, g_scalers = gating_info
+            g_stress = run_synthetic_stress_test(
+                g_model, g_scalers, arrays, meta_df, te_idx,
+                branch_drops=cfg.evaluation.stress_test_branch_drop,
+                device=device,
+                demo_dim=g_model.demo_dim,
+                seed=cfg.splits.split_seed,
+            )
+            g_stress.insert(0, "model", g_name)
+            stress_df = pd.concat([stress_df, g_stress], ignore_index=True)
+
         rel_te = arrays["r_branches"][te_idx].mean(axis=(1, 2))[keep]
         rc_df, aurc = compute_risk_coverage_curve(yk, pk, rel_te)
         subgroup_df.to_csv(cfg.data.output_dir / "subgroup_sensitivity.csv", index=False)
@@ -362,10 +396,19 @@ def _eval_split_test(
             stress_df, real_low_qc, rc_df, aurc,
             fig_dir / "stress_test_and_risk_coverage.png",
         )
-        plot_gating_weights_distribution(
-            te_weights[keep], blur_k, tuple(last_model.branches),
-            fig_dir / "gating_weights_distribution.png",
-        )
+        if gating_info is not None:
+            g_name, g_weights, g_model, _ = gating_info
+            plot_gating_weights_distribution(
+                g_weights[keep], blur_k, tuple(g_model.branches),
+                fig_dir / "gating_weights_distribution.png",
+                model_name=g_name,
+            )
+        else:
+            plot_gating_weights_distribution(
+                te_weights[keep], blur_k, tuple(last_model.branches),
+                fig_dir / "gating_weights_distribution.png",
+                model_name=lock["best_model"],
+            )
         plot_bootstrap_delta_auroc_forest(
             bootstrap_comparisons,
             fig_dir / "bootstrap_delta_auroc_forest.png",
@@ -397,6 +440,8 @@ def _eval_split_test(
         "bootstrap_vs_age_sex": bootstrap_comparisons["vs_age_sex"],
         "bootstrap_vs_constant": bootstrap_comparisons["vs_constant"],
         "bootstrap_comparisons": bootstrap_comparisons,
+        "comparator_test_metrics": comparator_test_metrics,
+        "gating_weights_source": gating_info[0] if gating_info is not None else lock["best_model"],
         "real_low_qc": real_low_qc,
         "aurc": aurc,
     }
@@ -499,22 +544,46 @@ def _write_report(
             lines.append(f"> **Note (`{mode}`):** {m['prior_shift_warning']}")
     lines.append("")
 
+    if "stratified_80_20" in all_metrics:
+        m_main = all_metrics["stratified_80_20"]
+        comp_rows = [
+            (lock["best_model"], m_main["auroc"], m_main["brier"]),
+            *[
+                (cname, cvals["auroc"], cvals["brier"])
+                for cname, cvals in m_main.get("comparator_test_metrics", {}).items()
+            ],
+        ]
+        comp_rows.sort(key=lambda x: x[1], reverse=True)
+        lines.extend(
+            [
+                "### Locked Test Comparator Summary (Primary Split)",
+                "",
+                "| Model | Test AUROC | Test Brier |",
+                "| :--- | ---: | ---: |",
+            ]
+        )
+        for cname, cauc, cbrier in comp_rows:
+            lines.append(f"| `{cname}` | {cauc:.4f} | {cbrier:.4f} |")
+        lines.append("")
+
     lines.append("## 2. Real Low-Quality Subgroup (`real_low_qc`) vs Synthetic Stress-Test (`synthetic`)")
     lines.append("")
     if "stratified_80_20" in all_metrics:
         rq = all_metrics["stratified_80_20"]["real_low_qc"]
+        g_src = all_metrics["stratified_80_20"].get("gating_weights_source", lock["best_model"])
         lines.append(
             f"- **Real Low-QC (`stress_type=real_low_qc`, bottom 20% blur):** "
             f"n={rq['n_low_qc']}, AUROC={rq['low_qc_auroc']:.4f}, Brier={rq['low_qc_brier']:.4f} "
             f"(vs High-QC n={rq['n_high_qc']}, AUROC={rq['high_qc_auroc']:.4f})."
         )
+        lines.append(f"- **Gating weights figure (`gating_weights_distribution.png`) source:** `{g_src}`.")
     lines.append("")
     if stress_df is not None and not stress_df.empty:
-        lines.append("| Stress Type | Condition | Detail | AUROC | Brier | Reject Rate |")
-        lines.append("| :--- | :--- | :--- | ---: | ---: | ---: |")
+        lines.append("| Model | Stress Type | Condition | Detail | AUROC | Brier | Reject Rate |")
+        lines.append("| :--- | :--- | :--- | :--- | ---: | ---: | ---: |")
         for r in stress_df.to_dict(orient="records"):
             lines.append(
-                f"| `{r['stress_type']}` | `{r['condition']}` | `{r['detail']}` "
+                f"| `{r.get('model', lock['best_model'])}` | `{r['stress_type']}` | `{r['condition']}` | `{r['detail']}` "
                 f"| {r['auroc']:.4f} | {r['brier']:.4f} | {r['rejection_rate']:.2%} |"
             )
     lines.append("")

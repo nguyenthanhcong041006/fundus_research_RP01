@@ -94,6 +94,11 @@ def test_phase_b_e2e_synthetic_pipeline_and_receipt_lock(tmp_path: Path):
     assert (out_dir / "stress_test.csv").is_file()
     assert (out_dir / "risk_coverage.csv").is_file()
     assert (out_dir / "subgroup_sensitivity.csv").is_file()
+    test_metrics = json.loads((out_dir / "test_metrics.json").read_text(encoding="utf-8"))
+    assert "comparator_test_metrics" in test_metrics["stratified_80_20"]
+    assert "age_sex" in test_metrics["stratified_80_20"]["comparator_test_metrics"]
+    assert "gating_weights_source" in test_metrics["stratified_80_20"]
+    assert "model" in (out_dir / "stress_test.csv").read_text(encoding="utf-8").splitlines()[0].split(",")
     report = (out_dir / "PHASE_B_REPORT.md").read_text(encoding="utf-8")
     assert "stratified_80_20" in report
     assert "official_group_123" in report
