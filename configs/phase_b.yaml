@@ -44,7 +44,7 @@ training:
     scheduler: "cosine"
     min_lr: 1.0e-5
     loss: "bce_with_logits"
-    pos_weight_auto: true
+    pos_weight_auto: false
     early_stopping_metric: "val_auroc"
     early_stopping_patience: 10
     grad_clip_norm: 1.0

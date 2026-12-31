@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 from tqdm.auto import tqdm
 
@@ -154,12 +155,24 @@ def train_fusion_fold(
         active_branches=active_branches,
     ).to(dev)
     if model.demo_skip is not None:
+        if len(np.unique(y_tr)) > 1 and tr_tensors[4].shape[1] == demo_dim:
+            clf_as = LogisticRegression(
+                C=cfg.baselines.tabular_age_sex.C, max_iter=1000, random_state=seed
+            ).fit(tr_tensors[4].cpu().numpy(), y_tr)
+            with torch.no_grad():
+                model.demo_skip.weight.copy_(torch.from_numpy(clf_as.coef_.astype(np.float32)).to(dev))
+                model.demo_skip.bias.copy_(torch.from_numpy(clf_as.intercept_.astype(np.float32)).to(dev))
+                last = model.head[-1]
+                assert isinstance(last, nn.Linear)
+                last.weight.zero_()
+                if last.bias is not None:
+                    last.bias.zero_()
         demo_params = list(model.demo_skip.parameters())
         demo_ids = {id(p) for p in demo_params}
         vis_params = [p for p in model.parameters() if id(p) not in demo_ids]
         optimizer = torch.optim.AdamW(
             [
-                {"params": demo_params, "lr": lr * 3.0, "weight_decay": 1.0e-4},
+                {"params": demo_params, "lr": lr * 0.2, "weight_decay": 1.0e-4},
                 {"params": vis_params, "lr": lr, "weight_decay": wd},
             ]
         )

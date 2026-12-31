@@ -72,7 +72,7 @@ class AdaptiveFusionNet(nn.Module):
                     for b in self.branches
                 }
             )
-            self.rel_scale = nn.Parameter(torch.tensor(1.0))
+            self.rel_scale = nn.Parameter(torch.tensor(0.5))
             if mode == "global_qc_gating":
                 self.qc_proj = nn.Linear(4, 1)
 

@@ -8,11 +8,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 from rp01.config import PhaseBConfig
 from rp01.data.cimt_dataset import CIMTPatientRecord
 from rp01.data.splits import build_stratified_80_20_splits
-from rp01.train_phase_b import run_dev_experiments
+from rp01.train_phase_b import load_feature_cache, run_dev_experiments, train_fusion_fold
 
 
 def _make_synthetic_cohort(cache_dir: Path, n: int = 40, seed: int = 11):
@@ -107,3 +108,38 @@ def test_run_dev_experiments_synthetic_smoke(tmp_path: Path):
     assert len(lock["sha256"]) == 64
     assert lock["split_sha256"] == bundle.sha256
     assert np.isfinite(res["best_val_auroc"])
+
+
+def test_demo_skip_warm_start_natural_prevalence_trains_cleanly(tmp_path: Path):
+    bundle = _make_synthetic_cohort(tmp_path / "cache", n=60, seed=7)
+    cfg = PhaseBConfig.from_yaml("configs/phase_b.yaml")
+    assert cfg.training.fusion_head.pos_weight_auto is False
+
+    arrays, meta_df = load_feature_cache(tmp_path / "cache")
+    pid_to_idx = {str(pid): i for i, pid in enumerate(meta_df["patient_id"].astype(str))}
+    tr_ids, va_ids = bundle.cv_folds[0]
+    tr_idx = [pid_to_idx[p] for p in tr_ids]
+    va_idx = [pid_to_idx[p] for p in va_ids]
+
+    ckpt_path = tmp_path / "ckpt.pth"
+    res = train_fusion_fold(
+        cfg=cfg,
+        cache_arrays=arrays,
+        meta_df=meta_df,
+        train_idx=tr_idx,
+        val_idx=va_idx,
+        mode="branch_reliability_gating",
+        seed=42,
+        demo_dim=2,
+        epochs_override=5,
+        out_ckpt=ckpt_path,
+        log_every=0,
+    )
+    assert np.isfinite(res["best_val_auroc"])
+    assert np.isfinite(res["best_val_brier"])
+    assert np.isfinite(res["best_val_nll"])
+
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    state = ckpt["model_state_dict"]
+    assert torch.count_nonzero(state["demo_skip.weight"]).item() > 0
+    assert torch.count_nonzero(state["head.4.weight"]).item() > 0
